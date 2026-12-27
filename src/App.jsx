@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 const MATCH_ID = 'demo';
 const CACHE_KEY = 'krikbuzz_cached_match_demo';
+const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+const apiUrl = (path) => `${API_BASE}${path}`;
 
 function ballBadgeText(b) {
   if (b.isWicket) return 'W';
@@ -71,10 +73,10 @@ export default function App() {
   const fetchMatchSnapshot = useCallback(async () => {
     try {
       const [matchRes, ballsRes, lbRes, chatRes] = await Promise.all([
-        fetch(`/api/matches/${MATCH_ID}`),
-        fetch(`/api/matches/${MATCH_ID}/balls?since=0`),
-        fetch(`/api/matches/${MATCH_ID}/leaderboard`),
-        fetch(`/api/matches/${MATCH_ID}/chat`),
+        fetch(apiUrl(`/api/matches/${MATCH_ID}`)),
+        fetch(apiUrl(`/api/matches/${MATCH_ID}/balls?since=0`)),
+        fetch(apiUrl(`/api/matches/${MATCH_ID}/leaderboard`)),
+        fetch(apiUrl(`/api/matches/${MATCH_ID}/chat`)),
       ]);
       if (!matchRes.ok) throw new Error('Failed to load match');
 
@@ -110,7 +112,7 @@ export default function App() {
       return;
     }
     try {
-      const res = await fetch(`/api/matches/${MATCH_ID}/predictions/me`, {
+      const res = await fetch(apiUrl(`/api/matches/${MATCH_ID}/predictions/me`), {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) {
@@ -151,8 +153,12 @@ export default function App() {
     let reconnectTimer = null;
 
     function connect() {
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const url = `${proto}//${window.location.host}/ws?matchId=${MATCH_ID}&since=${lastSeqRef.current}`;
+      const wsBase = import.meta.env.VITE_WS_URL
+        ? import.meta.env.VITE_WS_URL.replace(/\/$/, '')
+        : API_BASE
+          ? API_BASE.replace(/^http/, 'ws')
+          : `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}`;
+      const url = `${wsBase}/ws?matchId=${MATCH_ID}&since=${lastSeqRef.current}`;
       setWsStatus('connecting');
       const ws = new WebSocket(url);
       wsRef.current = ws;
@@ -169,7 +175,7 @@ export default function App() {
               lastSeqRef.current = msg.seq;
               setBalls((prev) => [msg, ...prev.filter((b) => b.seq !== msg.seq)].slice(0, 120));
               // Refresh scoreboard & handle wicket push notification
-              fetch(`/api/matches/${MATCH_ID}`)
+              fetch(apiUrl(`/api/matches/${MATCH_ID}`))
                 .then((r) => (r.ok ? r.json() : null))
                 .then((d) => {
                   if (d?.scoreboard) {
@@ -192,7 +198,7 @@ export default function App() {
           } else if (msg.type === 'chat') {
             setChatMessages((prev) => [...prev.slice(-49), msg.message]);
           } else if (msg.type === 'prediction_result') {
-            fetch(`/api/matches/${MATCH_ID}/leaderboard`)
+            fetch(apiUrl(`/api/matches/${MATCH_ID}/leaderboard`))
               .then((r) => r.json())
               .then((d) => setLeaderboard(d.leaderboard || []))
               .catch(() => {});
@@ -240,7 +246,7 @@ export default function App() {
   async function handleAuthSubmit(e) {
     e.preventDefault();
     setAuthError('');
-    const endpoint = authModal === 'signup' ? '/api/auth/signup' : '/api/auth/login';
+    const endpoint = apiUrl(authModal === 'signup' ? '/api/auth/signup' : '/api/auth/login');
     try {
       const res = await fetch(endpoint, {
         method: 'POST',
@@ -278,7 +284,7 @@ export default function App() {
     if (!scoreboard) return;
     setPredStatus('Submitting...');
     try {
-      const res = await fetch(`/api/matches/${MATCH_ID}/predictions`, {
+      const res = await fetch(apiUrl(`/api/matches/${MATCH_ID}/predictions`), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -312,7 +318,7 @@ export default function App() {
     if (!text) return;
     setChatError('');
     try {
-      const res = await fetch(`/api/matches/${MATCH_ID}/chat`, {
+      const res = await fetch(apiUrl(`/api/matches/${MATCH_ID}/chat`), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -337,7 +343,7 @@ export default function App() {
     setAskLoading(true);
     setAskAnswer('');
     try {
-      const res = await fetch(`/api/matches/${MATCH_ID}/ask`, {
+      const res = await fetch(apiUrl(`/api/matches/${MATCH_ID}/ask`), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ question: q }),
@@ -373,7 +379,7 @@ export default function App() {
 
   async function adminSimulateBall() {
     if (!token) return;
-    await fetch(`/api/matches/${MATCH_ID}/simulate`, {
+    await fetch(apiUrl(`/api/matches/${MATCH_ID}/simulate`), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
